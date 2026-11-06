@@ -120,6 +120,12 @@ class FixedHeightSolver{
     /// @return particles velocity vector
     Vector3d beta(Vector3d r, Vector3d m);
 
+    std::pair<double, double> find_emission_point_old();
+
+    /// @brief find all points, from which the emission is observed
+    /// @return vector of emission points
+    std::vector<Vector3d> find_all_emission_points();
+
     /// @brief Evolve r and k vectors, solving geometrial optics equations
     /// @param r0 initial wave r
     /// @param k0 initial wave k
@@ -127,8 +133,7 @@ class FixedHeightSolver{
     /// @return pair of final (r, k) vector
     std::pair<Vector3d, Vector3d>  translate_rk(Vector3d r0, Vector3d k0, Vector3d vM);
 
-    std::pair<Vector3d, Vector3d> translate_rk_1D(Vector3d r0, Vector3d k0, Vector3d m);
-
+    // std::pair<Vector3d, Vector3d> translate_rk_1D(Vector3d r0, Vector3d k0, Vector3d m);
 
     /// @brief finds spherical angular coordinates of the emission point (on the distance Rem) using ...
     /// @return 3d Vector to the emission point

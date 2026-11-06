@@ -18,11 +18,19 @@ FixedHeightSolver::FixedHeightSolver(double phi_deg, int mode, ObservedRadioPuls
   phi_ = phi_deg * constants::PI / 180;
   mode_ = mode;
   l_ref = 15; // distance, after which the propagation of the O mode can be considered as rectilinear
-  r_em = find_emission_point();
-  k_em = beta(r_em, vMoment(0));
+  // r_em = find_emission_point();
+  // k_em = beta(r_em, vMoment(0));
+  std::vector<Vector3d> r_em_arr = find_all_emission_points();
+  std::vector<Vector3d> k_em_arr(r_em_arr.size());
+  for(int i=0; i < r_em_arr.size(); i++){
+    k_em_arr[i] = beta(r_em_arr[i], vMoment(0));
+  }
+  
   r_start, k_start; 
   r_start = translate_rk(r_em, k_em, vMoment(0)).first;
   k_start = translate_rk(r_em, k_em, vMoment(0)).second;
+  // std::cout << int(phi_ * 180 / 3.14) << " " << x_pc(r_em, vMoment(0)) << " " << ANGLE(k_em, PSR_.observer_vec) << " " << ANGLE(k_start, PSR_.observer_vec) << std::endl;
+
 }
 
 // ----------------------- search for emission point ----------------------------------
@@ -34,10 +42,58 @@ Vector3d FixedHeightSolver::beta(Vector3d r, Vector3d m){
   return kappa*b_normalized + Omega_corss_R;
 }
 
-Vector3d FixedHeightSolver::find_emission_point()
+std::pair<double, double> FixedHeightSolver::find_emission_point_old()
 { 
   double theta_em = PSR_.chi;
   double phi_em = phi_;
+  Vector3d vM = vMoment(0);
+  Vector3d target_vector = PSR_.observer_vec;
+  auto func1 = [&](double theta, double phi){
+    Vector3d vPoint;
+    vPoint << model_.Rem * std::sin(theta) * std::cos(phi), model_.Rem * std::sin(theta) * std::sin(phi), model_.Rem * std::cos(theta);
+    Vector3d k = beta(vPoint, vM);
+    return k.cross(target_vector)(0);
+  };
+  auto func2 = [&](double theta, double phi){
+    Vector3d vPoint;
+    vPoint << model_.Rem * std::sin(theta) * std::cos(phi), model_.Rem * std::sin(theta) * std::sin(phi), model_.Rem * std::cos(theta);
+    Vector3d k = beta(vPoint, vM);
+    return k.cross(target_vector)(1);
+
+  };
+  for(int i = 0; i < 10; i ++) {
+      double f1x = DX(func1, theta_em, phi_em);
+      double f2x = DX(func2, theta_em, phi_em);
+      double f1y = DY(func1, theta_em, phi_em);
+      double f2y = DY(func2, theta_em, phi_em);
+      double f1 = func1(theta_em, phi_em);
+      double f2 = func2(theta_em, phi_em);
+      double dX = (f1y * f2 - f1 * f2y) / (f1x * f2y - f1y * f2x);
+      double dY = (f1x * f2 - f1 * f2x) / (f1y * f2x - f2y * f1x);
+      theta_em += dX;
+      phi_em += dY;
+  }
+  std::pair<double, double> em_point;
+  em_point.first = theta_em;
+  em_point.second = phi_em;
+  return em_point;
+}
+
+std::vector<Vector3d> FixedHeightSolver::find_all_emission_points(){
+  std::vector<Vector3d> r_em_arr;
+  Vector3d r_em1 = find_emission_point();
+  r_em_arr.push_back(r_em1);
+  return r_em_arr;
+}
+
+Vector3d FixedHeightSolver::find_emission_point()
+{ 
+  std::pair<double, double> em_point0 = find_emission_point_old();
+  // double theta_em = PSR_.chi;
+  // double phi_em = phi_;
+  double theta_em = em_point0.first;
+  double phi_em = em_point0.second;
+
   Vector3d vM = vMoment(0);
   // Vector3d rand_vector = (Vector3d::Random().cross(PSR_.observer_vec)).normalized(); // regularisation of theta_kb
   Vector3d target_vector = PSR_.observer_vec;
@@ -145,7 +201,7 @@ double FixedHeightSolver::find_initial_point(bool use_binary_search) {
     return l_cur;
   }
   else{ // linear search
-    double cr_l = 0, step = 10;
+    double cr_l = 5, step = 5;
     while(std::abs(Lambda_derivative(cr_l + step) / std::pow(Lambda(cr_l+step), 2) * 2 * constants::c / PSR_.Rs / PSR_.omega_obs) < freq0){
       cr_l += step;
     }
@@ -167,6 +223,9 @@ std::vector<double> FixedHeightSolver::find_approximate_KO_solution(double l)
   else{
     theta_final[0] = BetaBmod(l);
     theta_final[1] = -(-coefficient / Lambda(l) * BetaBmod_derivative(l) - 1 / 2 / Q(l));
+  }
+  if (std::abs(theta_final[1]) > 0.5){ // Patch to avoid nans in absence of a plasma
+    theta_final[1] = 0;
   }
   return theta_final;
 }
@@ -296,17 +355,21 @@ double FixedHeightSolver::Lambda_derivative(double l)
 //   return rk_pair;
 // }
 
-void FixedHeightSolver::refraction1D_RHS(const std::vector<double>& f, std::vector<double>& dfdl, double l){
-  dfdl[0]=1;
-  dfdl[1]=1;
-}
+// void FixedHeightSolver::refraction1D_RHS(const std::vector<double>& f, std::vector<double>& dfdl, double l){
+//   dfdl[0]=1;
+//   dfdl[1]=1;
+// }
 
 std::pair<Vector3d, Vector3d> FixedHeightSolver::translate_rk(Vector3d r0, Vector3d k0, Vector3d vM){
+  if (mode_ == 0){ // if X-mode
+    std::pair<Vector3d, Vector3d> rk_pair = {r0, k0};
+    return rk_pair;
+  }
   std::vector<double> f_vec = {r0(0), r0(1), r0(2), k0(0), k0(1), k0(2)};
   //----------------------integration------------------
   double eps_abs = 1e-6, eps_rel = 1e-6, h_init = 1.0e-8;
   auto addaptive_stepper = make_controlled(eps_abs, eps_rel, runge_kutta_dopri5 < std::vector<double> >()); // make stepper for ODE integration
-  auto ode_range = make_adaptive_time_range(addaptive_stepper, [this, vM](const vector<double>& f, vector<double> dfdl, double l){this->refraction_RHS(f, dfdl, l, vM);}, f_vec, 0, l_ref, h_init); // make range for integration
+  auto ode_range = make_adaptive_time_range(addaptive_stepper, [this, vM](const vector<double>& f, vector<double>& dfdl, double l){this->refraction_RHS(f, dfdl, l, vM);}, f_vec, 0, l_ref, h_init); // make range for integration
   auto it=ode_range.first;
   while(it != ode_range.second){
     it++;
@@ -342,25 +405,32 @@ double FixedHeightSolver::k_div_n(Vector3d vR, Vector3d vK, Vector3d vM){
 
 Vector3d FixedHeightSolver::dr_derivative(Vector3d vR, Vector3d vK, Vector3d vM){
   Vector3d dr_der, step_rx, step_ry, step_rz;
-  double dl = 1e-5;
+  double dl = 1e-6;
   step_rx << dl, 0, 0;
   step_ry << 0, dl, 0;
   step_rz << 0, 0, dl;
   dr_der(0) = (k_div_n(vR + step_rx, vK, vM) - k_div_n(vR - step_rx, vK, vM))/2/dl;
   dr_der(1) = (k_div_n(vR + step_ry, vK, vM) - k_div_n(vR - step_ry, vK, vM))/2/dl;
   dr_der(2) = (k_div_n(vR + step_rz, vK, vM) - k_div_n(vR - step_rz, vK, vM))/2/dl;
+
   return dr_der;
 }
 
 Vector3d FixedHeightSolver::dk_derivative(Vector3d vR, Vector3d vK, Vector3d vM){
-  Vector3d dk_der, step_kx, step_ky, step_kz;
-  double dl = 1e-5;
-  step_kx << dl, 0, 0;
-  step_ky << 0, dl, 0;
-  step_kz << 0, 0, dl;
-  dk_der(0) = (k_div_n(vR, vK + step_kx, vM) - k_div_n(vR, vK + step_kx, vM))/2/dl;
-  dk_der(1) = (k_div_n(vR, vK + step_ky, vM) - k_div_n(vR, vK + step_ky, vM))/2/dl;
-  dk_der(2) = (k_div_n(vR, vK + step_kz, vM) - k_div_n(vR, vK + step_kz, vM))/2/dl;
+  // Vector3d dk_der, step_kx, step_ky, step_kz;
+  // double dl = 1e-7;
+  // step_kx << dl, 0, 0;
+  // step_ky << 0, dl, 0;
+  // step_kz << 0, 0, dl;
+  // dk_der(0) = (k_div_n(vR, vK + step_kx, vM) - k_div_n(vR, vK - step_kx, vM))/2/dl;
+  // dk_der(1) = (k_div_n(vR, vK + step_ky, vM) - k_div_n(vR, vK - step_ky, vM))/2/dl;
+  // dk_der(2) = (k_div_n(vR, vK + step_kz, vM) - k_div_n(vR, vK - step_kz, vM))/2/dl;
+  Vector3d dk_der;
+  double n = nO(vR, vK, vM);
+  Vector3d k = vK.normalized();
+  Vector3d b = vb(vR, vM);
+  double th = theta_kb(b, k);
+  dk_der = 1/ n * k + 1 / n / n / 2 * (1 - th * th / 4 / std::sqrt(std::pow(th, 4) / 16 + theta_star4(vR, vM))) * (b - b.dot(k)*k);
   return dk_der;
 }
 
@@ -438,7 +508,7 @@ double FixedHeightSolver::gFunc (Vector3d vR, Vector3d vM) {
 }
 
 double FixedHeightSolver::Ne(Vector3d vR, Vector3d vM) {
-  double nGJ = PSR_.Omega_vec.dot(vB(vR, vM)) * PSR_.B12 * 1e12 / std::pow(vR.norm(), 3) / 
+  double nGJ = PSR_.Omega_vec.dot(vb(vR, vM)) * PSR_.B12 * 1e12 / std::pow(vR.norm(), 3) / 
   (2 * constants::PI * constants::c * constants::e);
   return model_.lambda * gFunc(vR, vM) * nGJ;
 }
