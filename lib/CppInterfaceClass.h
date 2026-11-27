@@ -4,7 +4,12 @@
 
 #include "PSRClass.h"
 #include "FixedHeightModelClass.h"
+#include "MagnetosphereModelClass.h"
+#include "KravtsovOrlovSolverClass.h"
+#include "FullModelClass.h"
+#include "TrajectoryClass.h"
 
+#pragma once
 
 using Eigen::Vector3d;
 
@@ -16,7 +21,8 @@ class CppInterface{
     
     public:
     ObservedRadioPulsar PSR_;
-    FixedHeightModel model_;
+    MagnetosphereModel mag_model_;
+    FullModel model_;
     std::string log_path_;
     CppInterface (std::string log_path="");
     CppInterface (std::map<std::string, double> psr_dict, std::map<std::string, double> param_dict, std::string log_path=""); // Consturctor - will be exposed to python
@@ -27,7 +33,7 @@ class CppInterface{
     double find_I(double phi, int mode, bool with_absorption=true);
     double get_R_escape();
     double get_RLC();
-    double get_rho();
+    // double get_rho();
     std::vector<std::map<std::string, double> > calculate_profile(double phi1, double phi2, double phi_step, int mode, bool with_absorption=true);
     std::vector<std::map<std::string, double> > calculate_initial_profile(double phi1, double phi2, double phi_step, int mode);
     static std::vector<double> vectorize_data(std::vector<std::map<std::string, double> > data);

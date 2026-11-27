@@ -3,12 +3,15 @@
 #include <cmath>
 #include <iostream>
 #include <fstream>
+#include <memory>
 
 #include "constants.h"
-#include "functions.h"
+#include "AuxFunctions.h"
 #include "CppInterfaceClass.h"
 #include "SolverClass.h"
 #include "read_write.h"
+#include "IntensityModelClass.h"
+#include "EmissionModelClass.h"
 
 
 using Eigen::Vector3d;
@@ -20,14 +23,16 @@ CppInterface::CppInterface(std::string log_path){
 CppInterface::CppInterface(std::map<std::string, double> psr_dict, std::map<std::string, double> param_dict, std::string log_path)
 { // Constructor form dict
     PSR_ = ObservedRadioPulsar(psr_dict);
-    model_ = FixedHeightModel(param_dict, PSR_);
+    mag_model_ = MagnetosphereModel(param_dict, PSR_);
+    model_ = FullModel(PSR_, mag_model_);
     log_path_ = log_path;
 }
 
 CppInterface::CppInterface(ObservedRadioPulsar PSR, std::map<std::string, double> param_dict, std::string log_path)
 {
     PSR_ = PSR;
-    model_ = FixedHeightModel(param_dict, PSR_);
+    mag_model_ = MagnetosphereModel(param_dict, PSR_);
+    model_ = FullModel(PSR_, mag_model_);
     log_path_ = log_path;
 }
 
@@ -47,30 +52,32 @@ void CppInterface::init_from_file(std::string filename)
     model_dict["lambda"] = read_from_file(filename, "lambda");
     model_dict["gamma0"] = read_from_file(filename, "gamma0");
     PSR_ = ObservedRadioPulsar(psr_dict);
-    model_ = FixedHeightModel(model_dict, PSR_);
+    mag_model_ = MagnetosphereModel(model_dict, PSR_);
+    model_ = FullModel(PSR_, mag_model_);
 }
-
-
 
 std::map<std::string, double> CppInterface::find_ILVPA(double phi, int mode, bool with_absorption)
 {
-    std::vector<double> theta_final;
-    double I;
-    FixedHeightSolver solver(phi, mode, PSR_, model_);
-    double l1 = solver.find_initial_point(false);
-    // double l1 = 1;
 
-    double l2 = std::max(2.5 * get_R_escape(), 2*PSR_.RLC);
-    solver.write_params_on_ray(log_path_);
-    std::vector<double> theta_init = solver.find_approximate_KO_solution(l1);
+    // emission_model = FixedHeightEmissionModel()
+    std::shared_ptr<Trajectory> trajectory_ptr; // From FixedHeightModel
+    //TODO: Make an array of trajectories
+    std::vector<double> theta_final;
+    double I; 
+    // ------------------------- solving Kravtsov-Orlov equations -----------------------------------
+    KravtsovOrlovSolver KOsolver(model_, trajectory_ptr, mode);
+    double l1 = KOsolver.find_initial_point(false);
     std::cout << phi << " " << l1 << std::endl;
-    theta_final = solver.solve_KO_equations(theta_init, l1, l2, log_path_);
-    // theta_final = theta_init;
-    I = solver.find_intensity();
-    if(with_absorption==true){
-        double tau = solver.get_tau();
-        I *= std::exp(-tau);
-    }
+    double l2 = std::max(2.5 * get_R_escape(), 2*PSR_.RLC);
+    // KOsolver.write_params_on_ray(log_path_); // TODO: logging
+    std::vector<double> theta_init = KOsolver.find_approximate_KO_solution(l1);
+    theta_final = KOsolver.solve_KO_equations(theta_init, l1, l2, log_path_);
+    // I = solver.find_intensity();
+
+    // if(with_absorption==true){
+    //     double tau = solver.get_tau();
+    //     I *= std::exp(-tau);
+    // }
     double V = I * std::tanh(2.0 * theta_final[1]);
     double PA = theta_final[0] * 180.0 / constants::PI;
     std::map<std::string, double> result;
@@ -84,13 +91,18 @@ std::map<std::string, double> CppInterface::find_ILVPA(double phi, int mode, boo
 
 std::map<std::string, double> CppInterface::find_ILVPA_initial(double phi, int mode)
 {
+    std::shared_ptr<Trajectory> trajectory_ptr; // From FixedHeightModel
+    //TODO: Make an array of trajectories
     std::vector<double> theta_final;
-    double I;
-    FixedHeightSolver solver(phi, mode, PSR_, model_);
-    std::vector<double> theta_init = solver.find_approximate_KO_solution(1);
-    theta_final = theta_init;
-    // theta_final = theta_init;
-    I = solver.find_intensity();
+    double I; 
+    KravtsovOrlovSolver KOsolver(model_, trajectory_ptr, mode);
+    std::vector<double> theta_init = KOsolver.find_approximate_KO_solution(1);
+    // I = solver.find_intensity();
+
+    // if(with_absorption==true){
+    //     double tau = solver.get_tau();
+    //     I *= std::exp(-tau);
+    // }
     double V = I * std::tanh(2.0 * theta_final[1]);
     double PA = theta_final[0] * 180.0 / constants::PI;
     std::map<std::string, double> result;
@@ -166,7 +178,7 @@ std::vector<std::map<std::string, double> > CppInterface::restore_data(std::vect
 
 double CppInterface::get_R_escape()
 {
-    return 1.0e3 * std::pow(model_.lambda / 1.0e4, 1.0/3.0) * std::pow(model_.gamma0 / 100.0, -6.0/5.0) * std::pow(PSR_.B12, 2.0/5.0) * std::pow(PSR_.freqGHz, -2.0/5.0) * std::pow(PSR_.Period, -1.0/5.0);
+    return 1.0e3 * std::pow(mag_model_.lambda / 1.0e4, 1.0/3.0) * std::pow(mag_model_.gamma0 / 100.0, -6.0/5.0) * std::pow(PSR_.B12, 2.0/5.0) * std::pow(PSR_.freqGHz, -2.0/5.0) * std::pow(PSR_.Period, -1.0/5.0);
 }
 
 double CppInterface::get_RLC()
@@ -174,6 +186,6 @@ double CppInterface::get_RLC()
     return PSR_.RLC;
 }
 
-double CppInterface::get_rho(){
-    return 3/2.0*std::sqrt(model_.Rem)*PSR_.Rpc * 180 / constants::PI;
-}
+// double CppInterface::get_rho(){
+//     return 3/2.0*std::sqrt(mag_model_.Rem)*PSR_.Rpc * 180 / constants::PI;
+// }
