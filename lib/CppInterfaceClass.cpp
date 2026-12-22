@@ -60,7 +60,7 @@ std::map<std::string, double> CppInterface::find_ILVPA(double phi, int mode, boo
     double l1 = solver.find_initial_point(false);
     // double l1 = 1;
 
-    double l2 = std::max(2.5 * get_R_escape(), 2*PSR_.RLC);
+    double l2 = std::min(2.5 * get_R_escape(), 2*PSR_.RLC);
     solver.write_params_on_ray(log_path_);
     std::vector<double> theta_init = solver.find_approximate_KO_solution(l1);
     std::cout << phi << " " << l1 << std::endl;

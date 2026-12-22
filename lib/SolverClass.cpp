@@ -158,9 +158,11 @@ void FixedHeightSolver::write_params_on_ray(std::string log_path)
       return;
     std::ofstream param_stream(log_path + "/prop_params_" + std::to_string(std::round(100 * phi_*180/constants::PI)/100) + ".csv");
     double l = 0;
-    double dl = 2;
+    // double dl = 2;
+    double dl = 0.1;
+
     param_stream << "l," << "Lambda," << "delta," << "beta," << "vUdr_x," << "vUdr_y," << "theta_kb," << "x_pc," << "Q," << "beta_eff," << "R/Lambda/2," 
-    << "beta_der/Lambda," << "geom_condition," << "p2" << std::endl; 
+    << "beta_der/Lambda," << "geom_condition," << "p2," << "resonance," << "omegaW," << "omegaB"<< std::endl; 
     while (l <= 1.5 * PSR_.RLC){
         param_stream << l << ",";
         param_stream << Lambda(l) << ",";
@@ -175,7 +177,10 @@ void FixedHeightSolver::write_params_on_ray(std::string log_path)
         param_stream << -BetaBmod_derivative(l) * constants::c / PSR_.Rs / PSR_.omega_obs / Lambda(l) - 1/2/Q(l)<<",";
         param_stream << -BetaBmod_derivative(l) * constants::c / PSR_.Rs / PSR_.omega_obs / Lambda(l)<<",";
         param_stream << std::abs(Lambda_derivative(l) / std::pow(Lambda(l), 2) * 2 * constants::c / PSR_.Rs / PSR_.omega_obs)<<",";
-        param_stream << std::pow((PSR_.observer_vec.cross(vb(l).cross(PSR_.observer_vec - beta(vR(l), vMoment(l))))).norm(), 2);
+        param_stream << std::pow((PSR_.observer_vec.cross(vb(l).cross(PSR_.observer_vec - beta(vR(l), vMoment(l))))).norm(), 2)<<",";
+        param_stream << model_.gamma0 * gammaU(l) * omegaW(l) / omegaB(l) << ",";
+        param_stream <<  omegaW(l) << ",";
+        param_stream <<  omegaB(l);
         param_stream << std::endl;
         l += dl;
     }
@@ -330,7 +335,7 @@ double FixedHeightSolver::Ne(double l) {
 }
 
 double FixedHeightSolver::omegaB (double l) {
-  return -constants::e * vB(l).norm() * (PSR_.B12*1e12 / std::pow(vR(l).norm(), 3)) / (constants::me * constants::c);
+  return constants::e * vB(l).norm() * (PSR_.B12*1e12 / std::pow(vR(l).norm(), 3)) / (constants::me * constants::c);
 }
 
 double FixedHeightSolver::omegaW (double l) {
@@ -409,8 +414,13 @@ double FixedHeightSolver::Lambda (double l) {
   double sinth = std::sin(theta_kb(l));
   double costh = std::cos(theta_kb(l));
   double avrg = model_.Lambda_type_avrg(std::pow(gammaU(l) * omegaW(l) / omegaB(l), 2));
+  Vector3d PAvec;
+  PAvec = PSR_.observer_vec.cross(vb(l).cross(PSR_.observer_vec - beta(vR(l), vMoment(l))));
+  // return sgn(avrg) * (-1.0 / 2.0) * std::pow(omegaP(l) * gammaU(l) / omegaW(l), 2) * avrg *
+  //  (std::pow(sinth - vx, 2) + std::pow(vy * costh, 2));
+  // avrg = std::pow(model_.gamma0, -3) * 1 / (1 - std::pow(model_.gamma0, 2) * std::pow(gammaU(l) * omegaW(l) / omegaB(l), 2));
   return sgn(avrg) * (-1.0 / 2.0) * std::pow(omegaP(l) * gammaU(l) / omegaW(l), 2) * avrg *
-   (std::pow(sinth - vx, 2) + std::pow(vy * costh, 2));
+   PAvec.norm() * PAvec.norm();
 }
 
 double FixedHeightSolver::BetaB_derivative(double l)
