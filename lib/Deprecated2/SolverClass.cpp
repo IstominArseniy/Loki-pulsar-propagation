@@ -2,7 +2,7 @@
 #include <boost/numeric/odeint/external/eigen/eigen_algebra.hpp>
 
 #include "SolverClass.h"
-#include "AuxFunctions.h"
+#include "functions.h"
 #include "integrator.h"
 #include "constants.h"
 
@@ -10,8 +10,6 @@
 
 using Eigen::Vector3d;
 using namespace boost::numeric::odeint;
-
-
 
 FixedHeightSolver::FixedHeightSolver(double phi_deg, int mode, ObservedRadioPulsar &PSR, FixedHeightModel &model)
 {
@@ -382,6 +380,7 @@ std::pair<Vector3d, Vector3d> FixedHeightSolver::translate_rk(Vector3d r0, Vecto
   k << f_vec[3], f_vec[4], f_vec[5];
   std::pair<Vector3d, Vector3d> rk_pair = {r, k};
   return rk_pair;
+  
 }
 
 void FixedHeightSolver::refraction_RHS(const std::vector<double>& f, std::vector<double>& dfdl, double l, Vector3d vM){
